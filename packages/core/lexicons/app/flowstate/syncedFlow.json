@@ -1,0 +1,25 @@
+{
+  "lexicon": 1,
+  "id": "app.flowstate.syncedFlow",
+  "description": "One of the user's own flows, kept in their Personal Space so their other devices can pick it up. A private sync format, not an interchange format: shared recipes have their own record.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "The record key is the flow's id, so every device writes the same record for the same flow.",
+      "record": {
+        "type": "object",
+        "required": ["name", "definition", "savedAt"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 1024 },
+          "definition": {
+            "type": "string",
+            "maxLength": 500000,
+            "description": "The flow as JSON text. Text because flows contain decimals (battery thresholds, coordinates), which the AT Protocol data model does not allow. Omits secret values and whether the flow is active."
+          },
+          "savedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

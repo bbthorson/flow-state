@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@atproto/api": "^0.19.4",
-    "@atproto/oauth-client-browser": "^0.3.41",
+    "@atproto/oauth-client-browser": "^0.6.2",
     "@flowstate/adapters": "*",
     "@flowstate/core": "*",
     "@flowstate/runtime": "*",
@@ -72,10 +72,10 @@
     "typescript-eslint": "^8.62.1",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
     "vite-plugin-pwa": "^1.0.0",
+    "vite-plus": "1.8.0",
     "vitest": "5.1.1",
     "workbox-precaching": "^7.4.0",
-    "wrangler": "^4.107.0",
-    "vite-plus": "1.8.0"
+    "wrangler": "^4.107.0"
   },
   "overrides": {
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",

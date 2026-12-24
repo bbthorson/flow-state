@@ -1,8 +1,39 @@
 # Flow State as a private automation layer
 
-**Status:** Design draft, not implemented
-**Date:** 2026-11-24
-**Lexicons:** the automation, event, `trigger.time`, `trigger.event` and `action.emitEvent` lexicons are now in [`src/lexicons/app/flowstate/`](../../src/lexicons/app/flowstate/). Only the space types remain a draft here, in [`lexicons/`](./lexicons/).
+**Status:** Partly built. Section "Where things stand" is current; the rest is the original November
+2026 design and describes the app before the vNext rebuild (its file paths and record shapes no longer exist).
+**Date:** 2026-11-24, updated 2026-12-24
+
+## Where things stand (December 2026)
+
+[Spaces entered public beta](https://atproto.com/blog/the-spaces-public-beta-is-now-live) on December 1.
+[Bulletin](https://github.com/bluesky-social/bulletin), Bluesky's example app, is the best reference.
+
+| Phase | State |
+|---|---|
+| A. Local events | Built, then rebuilt in `@flowstate/core` |
+| B. Hub | Built in `apps/hub` |
+| C. Personal Space | **Proof built:** flows only, saved and brought in by hand |
+| D. Inboxes and groups | Contexts exist in the UI over an in-memory transport; nothing reaches a PDS |
+
+**What changed from the design below**
+
+- **Personal sync needs no server.** An account reads and writes its own repo in a Space with an ordinary
+  OAuth session. The design put this behind the hub and a server-side sign-in; neither is needed.
+- **A server is needed for** anything while the app is closed, and for access rules an app decides
+  (`managedspace`, as Bulletin uses). A fixed member list (`memberspace`) can be polled from the browser.
+- **Space URIs are `at:space/{did}/{type}/{key}/…`**, not `at://{did}/space/…`.
+- **`transition:generic` grants no Space access.** The app asks for `space:` scopes by name.
+- **Records can't hold decimals**, so a synced flow is stored as JSON text (`app.flowstate.syncedFlow`).
+- **A hub sync registration lasts about ten minutes** and is renewed with a live user session, so a hub that
+  follows Spaces must hold sessions and wake itself to renew them.
+- **Groups:** [Atmospheric Groups](https://atproto.com/blog/atmospheric-groups-intro) give a group its own DID,
+  members and roles across apps. Evaluate it before designing our own.
+- **Worth copying from Bulletin:** the owner's decisions are records (a "removal" record, not an edit to someone
+  else's data), and sync resumes from a saved revision so a missed notification does no harm.
+
+**Still open for personal sync:** automatic sync, which needs a rule for edits made on two devices; Contexts and
+the day plan; and publishing the lexicons, which needs control of the `flowstate.app` domain.
 
 ## 1. The reframe
 
@@ -373,11 +404,8 @@ published lexicons may only evolve compatibly.
 1. **`DEEP_LINK` templating, which exists today.** Query parameters can already reach the webhook URL
    and header templates in `executeWebhook`. Should Phase A's restriction ship on its own, ahead of
    the rest? Recommendation: yes.
-2. **Spaces API churn.** As of Nov 2026, proposal names are still changing (`authority` → `spaceDid`,
-   `at://` vs `ats://`, the DID-document service id). The draft lexicons here track proposal 0016
-   and must be re-checked at launch.
-3. **Space type declaration.** Proposal 0016 declares one space type per lexicon. `app.flowstate.space`
-   puts three in one file for review; they split at implementation time.
+2. *Settled:* Spaces API churn. See "Where things stand".
+3. *Settled:* each Space type has its own lexicon, in `packages/core/lexicons/app/flowstate/space/`.
 4. **Aggregate triggers** ("everyone has left", "two of three agree"). Is this a trigger type of its
    own, or a small state machine evaluated over recent events?
 5. **Hub tenancy.** *Recommended:* one shared, multi-tenant hub run by the project, with
