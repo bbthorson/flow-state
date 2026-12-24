@@ -12,7 +12,7 @@
 | Phase | State |
 |---|---|
 | A. Local events | Built, then rebuilt in `@flowstate/core` |
-| B. Hub | Built in `apps/hub` |
+| B. Hub | **Partly built** in `apps/hub`: sign-in and HTTPS inboxes work; Web Push and running flows are stubs |
 | C. Personal Space | **Proof built:** flows only, saved and brought in by hand |
 | D. Inboxes and groups | Contexts exist in the UI over an in-memory transport; nothing reaches a PDS |
 
@@ -31,6 +31,9 @@
   members and roles across apps. Evaluate it before designing our own.
 - **Worth copying from Bulletin:** the owner's decisions are records (a "removal" record, not an edit to someone
   else's data), and sync resumes from a saved revision so a missed notification does no harm.
+
+- **The Hub's sign-in keeps no account tokens.** It uses `atproto-cf-auth` in identity mode, not the session mode
+  section 5 describes. A Hub that follows Spaces will need stored sessions; add that as an extra scope people opt into.
 
 **Still open for personal sync:** automatic sync, which needs a rule for edits made on two devices; Contexts and
 the day plan; and publishing the lexicons, which needs control of the `flowstate.app` domain.

@@ -10,18 +10,16 @@ export interface HubSenderToken {
 
 /**
  * Browser client for the optional self-hostable Flow State Cloudflare Hub.
- * Works with zero sign-in (using a locally generated device/user Hub ID)
- * or with a user's AT Protocol DID.
+ * Every call but `health` acts on the signed-in user's own Hub, found from the
+ * session cookie; sign-in itself is `@bbthorson/atproto-cf-auth/client`.
  */
 export class HubClient {
   private baseUrl: string;
-  private userId: string;
   private fetchImpl: typeof fetch;
 
-  constructor(options: { baseUrl?: string; userId: string; fetchImpl?: typeof fetch }) {
+  constructor(options: { baseUrl?: string; fetchImpl?: typeof fetch } = {}) {
     this.baseUrl = (options.baseUrl ?? '').replace(/\/$/, '');
-    this.userId = options.userId;
-    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   }
 
   /** Build the external HTTPS inbox URL for a sender token. */
@@ -30,33 +28,29 @@ export class HubClient {
     return `${base}/hub/e/${encodeURIComponent(token)}`;
   }
 
-  async health(): Promise<boolean> {
+  /** Whether this deployment has a Hub that is set up. */
+  async isAvailable(): Promise<boolean> {
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/hub/health`);
-      return res.ok;
+      const body = (await res.json()) as { configured?: boolean };
+      return res.ok && body.configured === true;
     } catch {
       return false;
     }
   }
 
   async listSenderTokens(): Promise<HubSenderToken[]> {
-    const res = await this.fetchImpl(`${this.baseUrl}/hub/u/${encodeURIComponent(this.userId)}/tokens`);
+    const res = await this.fetchImpl(`${this.baseUrl}/hub/me/tokens`);
     if (!res.ok) throw new Error(`Hub returned ${res.status}`);
     const data = (await res.json()) as { tokens?: HubSenderToken[] };
     return data.tokens ?? [];
   }
 
   async createSenderToken(label: string, allowedContexts?: string[]): Promise<HubSenderToken> {
-    const secret =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID().replace(/-/g, '')
-        : Math.random().toString(36).slice(2) + Date.now().toString(36);
-    const fullToken = `${this.userId}.${secret}`;
-
-    const res = await this.fetchImpl(`${this.baseUrl}/hub/u/${encodeURIComponent(this.userId)}/tokens`, {
+    const res = await this.fetchImpl(`${this.baseUrl}/hub/me/tokens`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: fullToken, label, allowedContexts }),
+      body: JSON.stringify({ label, allowedContexts }),
     });
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
@@ -67,18 +61,21 @@ export class HubClient {
 
   async revokeSenderToken(token: string): Promise<void> {
     const res = await this.fetchImpl(
-      `${this.baseUrl}/hub/u/${encodeURIComponent(this.userId)}/tokens/${encodeURIComponent(token)}`,
+      `${this.baseUrl}/hub/me/tokens/${encodeURIComponent(token)}`,
       { method: 'DELETE' },
     );
     if (!res.ok) throw new Error(`Failed to revoke token (${res.status})`);
   }
 
   async syncHubFlow(flow: Flow): Promise<void> {
-    const res = await this.fetchImpl(`${this.baseUrl}/hub/u/${encodeURIComponent(this.userId)}/flows`, {
+    const res = await this.fetchImpl(`${this.baseUrl}/hub/me/flows`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(flow),
     });
-    if (!res.ok) throw new Error(`Failed to sync hub flow (${res.status})`);
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(err.error ?? `Hub returned ${res.status}`);
+    }
   }
 }

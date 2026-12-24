@@ -10,7 +10,8 @@
     }
   },
   "dependencies": {
-    "@flowstate/core": "*",
-    "@flowstate/adapters": "*"
+    "@bbthorson/atproto-cf-auth": "^0.9.0",
+    "@flowstate/adapters": "*",
+    "@flowstate/core": "*"
   }
 }

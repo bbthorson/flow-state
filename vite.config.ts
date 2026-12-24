@@ -61,7 +61,9 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
       },
     }),
-    cloudflare(),
+    // Tests call the Worker directly. Booting it here would also load its CommonJS
+    // dependencies unbundled, which the Workers runtime can't run.
+    ...(process.env.VITEST ? [] : [cloudflare()]),
   ]),
   define: {
     __APP_VERSION__: JSON.stringify(version),

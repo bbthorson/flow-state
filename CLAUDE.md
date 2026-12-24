@@ -49,10 +49,13 @@ Keep dependencies strictly downward: `Layer 4 (UI)` → `Layer 3 (Runtime/Hub)` 
    - `ContextHome.tsx`: Active Focus Context, pinned App Primitives (with schema-driven form sheet), Context Stream, Day Plan linked to Contexts, App DID invitations, Capability Matrix, and Vault backup with 6-day staleness warning.
    - `PipelineEditor.tsx`: Visual `WHEN → IF → DO` editor with taint-aware token pills and Live Dry-Run Simulator.
    - `PrivateSync.tsx` + `atproto-session.ts`: Optional sign-in, used only for private sync; asks for nothing but the Personal Space. The OAuth client is a dynamic `import()` — keep it off the launch path. Every copy is an explicit user choice (no automatic overwrite) and incoming flows arrive switched off. For a local PDS, set `VITE_DEV_PDS_URL` and `VITE_DEV_PLC_URL` and open the app at `127.0.0.1`.
+   - `HubPanel.tsx`: Hub sign-in and sender links. Separate from the Private Sync sign-in. Results come back in the URL fragment, because query parameters are ingested as deep-link events.
    - `TraceViewer.tsx`: Step-by-step `RunTrace` waterfall ("No Magic").
 
 5. **Optional Cloudflare Hub (`apps/hub`, `@flowstate/hub`)**
-   - Worker + per-user `UserHubDO` Durable Object bound in `wrangler.jsonc` under `/hub/*`.
+   - Worker + per-user `UserHubDO` Durable Object under `/hub/*`. Bound only in `wrangler.hub.jsonc`; without the bindings and `HUB_SESSION_SECRET`, every route but `/hub/health` answers 503. Setup is in `README.md`.
+   - **Access (`hub-auth.ts`):** `/hub/me/*` acts on the signed-in user's own Hub, found from the session, never from the URL. A sender token (`<hubId>.<secret>`) only ever authorizes `POST /hub/e/:token`. Sign-in is `@bbthorson/atproto-cf-auth` in identity mode: OAuth tokens are revoked at once, so the Hub holds none. In that mode the library serves only the metadata and callback; `/login`, `/session` and `/logout` are ours.
+   - **Stubs:** `sendWebPush` and `dispatchCommand` do nothing yet, so events reach no device and Hub flows' actions don't run.
    - Handles revocable per-sender HTTPS inboxes (`POST /hub/e/:senderToken`), Web Push subscription registry + fan-out, and opt-in Hub execution (`executionTarget: 'hub'`) reusing `@flowstate/core`.
 
 ## UI Conventions

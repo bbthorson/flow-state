@@ -6,9 +6,6 @@ export * from './hub-engine';
  * Mounts under `/hub/*` alongside static PWA assets in `wrangler.jsonc`:
  *   - POST /hub/e/:senderToken     — External HTTPS event ingress
  *   - GET  /hub/health             — Liveness check
- *
- * Confidential ATProto OAuth (`@bbthorson/atproto-cf-auth`) binds here when
- * Spaces OAuth scopes are enabled.
  */
 export async function handleHubRequest(
   request: Request,
