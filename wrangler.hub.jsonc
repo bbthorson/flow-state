@@ -7,6 +7,7 @@
     "enabled": true
   },
   "assets": {
+    "directory": "./dist/client",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": [
@@ -18,6 +19,10 @@
       {
         "name": "USER_HUB",
         "class_name": "UserHubDO"
+      },
+      {
+        "name": "HUB_AUTH",
+        "class_name": "HubAuthDO"
       }
     ]
   },
@@ -26,6 +31,12 @@
       "tag": "v1",
       "new_sqlite_classes": [
         "UserHubDO"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "HubAuthDO"
       ]
     }
   ],

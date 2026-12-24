@@ -11,12 +11,13 @@ import {
   HubClient,
   probePlatformCapabilities,
   resolveAppCapability,
-  type HubSenderToken,
 } from '@flowstate/adapters';
 import { useRuntime } from './runtime';
 import { PipelineEditor } from './PipelineEditor';
 import { PrivateSync, returnedFromSignIn } from './PrivateSync';
+import { HubPanel, returnedFromHubSignIn } from './HubPanel';
 import { TraceViewer } from './TraceViewer';
+import { toast } from '@/hooks/use-toast';
 import { createStarterFlows } from './starters';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,14 +28,12 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/co
 import {
   CheckCircle2,
   Clock,
-  Copy,
   Download,
   KeyRound,
   Layers,
   Pin,
   Play,
   Plus,
-  Radio,
   Settings,
   Share2,
   ShieldAlert,
@@ -72,9 +71,6 @@ export function ContextHome() {
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
   const [secretName, setSecretName] = useState('');
   const [secretValue, setSecretValue] = useState('');
-  const [hubStatus, setHubStatus] = useState<string | null>(null);
-  const [hubTokens, setHubTokens] = useState<HubSenderToken[]>([]);
-  const [newTokenLabel, setNewTokenLabel] = useState('');
   const [shortcutCopied, setShortcutCopied] = useState<string | null>(null);
   const [recipeJson, setRecipeJson] = useState('');
   const [recipeStatus, setRecipeStatus] = useState<string | null>(null);
@@ -84,10 +80,6 @@ export function ContextHome() {
   const [newBlockEnd, setNewBlockEnd] = useState('11:00');
 
   const platformReport = useMemo(() => probePlatformCapabilities(), []);
-  const hubClient = useMemo(
-    () => (state.hubUserId ? new HubClient({ userId: state.hubUserId }) : null),
-    [state.hubUserId],
-  );
 
   if (!state.initialized) {
     return (
@@ -122,8 +114,14 @@ export function ContextHome() {
           secretKeys={state.secretKeys}
           onSave={async (updated) => {
             await host.saveFlow(updated);
-            if (updated.executionTarget === 'hub' && hubClient) {
-              void hubClient.syncHubFlow(updated).catch(() => {});
+            if (updated.executionTarget === 'hub') {
+              new HubClient().syncHubFlow(updated).catch((err: unknown) => {
+                toast({
+                  title: 'Saved here, but not on your Hub',
+                  description: err instanceof Error ? err.message : undefined,
+                  variant: 'destructive',
+                });
+              });
             }
             setEditingFlow(null);
           }}
@@ -232,52 +230,6 @@ export function ContextHome() {
     setSecretValue('');
   };
 
-  const handleCheckHub = async () => {
-    if (!hubClient) return;
-    setHubStatus('Checking /hub/health…');
-    const ok = await hubClient.health();
-    if (!ok) {
-      setHubStatus('Running in local-only mode (no Hub Worker reachable).');
-      return;
-    }
-    try {
-      const tokens = await hubClient.listSenderTokens();
-      setHubTokens(tokens);
-      setHubStatus(`Hub connected (${tokens.length} active sender token${tokens.length === 1 ? '' : 's'}).`);
-    } catch {
-      setHubStatus('Hub Worker reachable (/hub/health OK; Durable Object not bound yet).');
-    }
-  };
-
-  const handleCreateHubToken = async () => {
-    if (!hubClient) return;
-    const label = newTokenLabel.trim();
-    if (!label) return;
-    try {
-      const created = await hubClient.createSenderToken(label, [activeContext.id]);
-      setHubTokens((prev) => [...prev, created]);
-      setNewTokenLabel('');
-      const url = hubClient.inboxUrl(created.token);
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(url);
-      }
-      setHubStatus(`Created & copied inbox URL for "${label}".`);
-    } catch (err) {
-      setHubStatus(err instanceof Error ? err.message : 'Failed to create token');
-    }
-  };
-
-  const handleRevokeHubToken = async (token: string) => {
-    if (!hubClient) return;
-    try {
-      await hubClient.revokeSenderToken(token);
-      setHubTokens((prev) => prev.filter((t) => t.token !== token));
-      setHubStatus('Sender token revoked.');
-    } catch (err) {
-      setHubStatus(err instanceof Error ? err.message : 'Failed to revoke token');
-    }
-  };
-
   const handleCopyShortcutUrl = async (capId: string) => {
     const origin = typeof location !== 'undefined' ? location.origin : 'https://flowstate.app';
     const url = `${origin}/?event=${encodeURIComponent(capId)}&value=1`;
@@ -382,7 +334,7 @@ export function ContextHome() {
         </div>
 
         {/* Settings / Capability Matrix / Vault Drawer (reopened on return from sign-in) */}
-        <Sheet defaultOpen={returnedFromSignIn}>
+        <Sheet defaultOpen={returnedFromSignIn || returnedFromHubSignIn}>
           <SheetTrigger asChild>
             <button
               className="relative inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
@@ -497,70 +449,7 @@ export function ContextHome() {
               </div>
             </section>
 
-            {/* Optional Cloudflare Hub */}
-            <section className="space-y-2 border-t pt-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <Radio className="h-3.5 w-3.5 text-muted-foreground" />
-                  <h3 className="text-sm font-semibold">Cloudflare Hub (Optional)</h3>
-                </div>
-                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void handleCheckHub()}>
-                  Check
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Hub ID: <code className="font-mono">{state.hubUserId}</code>. Create scoped per-sender HTTPS
-                inboxes (<code className="font-mono">POST /hub/e/:token</code>) for Home Assistant, CI, or scripts.
-              </p>
-              {hubTokens.length > 0 && (
-                <div className="divide-y rounded-md border">
-                  {hubTokens.map((t) => (
-                    <div key={t.token} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
-                      <span className="truncate font-medium">{t.label}</span>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-6 w-6"
-                          aria-label={`Copy inbox URL for ${t.label}`}
-                          onClick={async () => {
-                            if (!hubClient) return;
-                            const url = hubClient.inboxUrl(t.token);
-                            if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                              await navigator.clipboard.writeText(url);
-                            }
-                            setHubStatus(`Copied inbox URL for "${t.label}".`);
-                          }}
-                        >
-                          <Copy className="h-3 w-3" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-6 w-6"
-                          aria-label={`Revoke ${t.label}`}
-                          onClick={() => void handleRevokeHubToken(t.token)}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="flex gap-1.5">
-                <Input
-                  value={newTokenLabel}
-                  onChange={(e) => setNewTokenLabel(e.target.value)}
-                  placeholder="Sender name (e.g. Home Assistant)"
-                  className="h-8 text-xs"
-                />
-                <Button size="sm" variant="outline" className="h-8" onClick={() => void handleCreateHubToken()}>
-                  Create
-                </Button>
-              </div>
-              {hubStatus && <p className="text-xs text-muted-foreground">{hubStatus}</p>}
-            </section>
+            <HubPanel contextId={activeContext.id} />
 
             {/* Fork / Import Recipe */}
             <section className="space-y-2 border-t pt-4">

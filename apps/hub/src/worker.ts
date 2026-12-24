@@ -1,4 +1,5 @@
-import { formatScalar, type Flow } from '@flowstate/core';
+import { formatScalar, parseFlow, type Flow } from '@flowstate/core';
+import { createHubAuth, HUB_AUTH_PATH, hubIdFor, type HubAuth, type HubAuthEnv } from './hub-auth';
 import {
   UserHubEngine,
   type PushSubscriptionRecord,
@@ -23,7 +24,12 @@ interface DurableObjectNamespaceLike {
   get(id: unknown): DurableObjectStubLike;
 }
 
-export interface HubWorkerEnv {
+export { HubAuthDO } from './hub-auth';
+
+/** Carries the caller's Hub ID to their Durable Object. Always set by the Worker, never by the caller. */
+const HUB_ID_HEADER = 'x-flowstate-hub-id';
+
+export interface HubWorkerEnv extends HubAuthEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
   USER_HUB?: DurableObjectNamespaceLike;
 }
@@ -35,7 +41,10 @@ interface PersistedHubState {
 }
 
 /**
- * Per-user Cloudflare Durable Object (`USER_HUB` binding in `wrangler.jsonc`).
+ * Per-user Cloudflare Durable Object (`USER_HUB` binding in `wrangler.hub.jsonc`).
+ *
+ * Trusts its caller: the Worker admits only the signed-in owner to everything
+ * but `/ingress`, which checks the sender token itself.
  *
  * Isolates each user's sender tokens, Web Push subscriptions, and opt-in
  * `executionTarget: 'hub'` flows in their own SQLite-backed DO instance.
@@ -101,21 +110,18 @@ export class UserHubDO {
       });
     }
 
-    // POST /tokens — register a scoped per-sender HTTPS inbox token
+    // POST /tokens — mint a scoped per-sender HTTPS inbox token
     if (request.method === 'POST' && url.pathname === '/tokens') {
       const body = (await request.json()) as Partial<SenderTokenRecord>;
       const record: SenderTokenRecord = {
-        token: formatScalar(body.token) || crypto.randomUUID(),
+        token: `${request.headers.get(HUB_ID_HEADER)}.${crypto.randomUUID().replace(/-/g, '')}`,
         label: formatScalar(body.label) || 'External Sender',
         allowedContexts: Array.isArray(body.allowedContexts) ? body.allowedContexts : undefined,
         revoked: false,
         createdAt: new Date().toISOString(),
       };
       engine.registerToken(record);
-      this.persisted.tokens = [
-        ...this.persisted.tokens.filter((t) => t.token !== record.token),
-        record,
-      ];
+      this.persisted.tokens = [...this.persisted.tokens, record];
       await this.saveState();
       return Response.json(record, { status: 201 });
     }
@@ -149,7 +155,9 @@ export class UserHubDO {
 
     // POST /flows — sync an opt-in `executionTarget: 'hub'` flow
     if (request.method === 'POST' && url.pathname === '/flows') {
-      const flow = (await request.json()) as Flow;
+      const parsed = parseFlow(await request.json().catch(() => null));
+      if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
+      const flow = parsed.data;
       engine.upsertHubFlow(flow);
       this.persisted.hubFlows = [
         ...this.persisted.hubFlows.filter((f) => f.id !== flow.id),
@@ -163,67 +171,75 @@ export class UserHubDO {
   }
 }
 
+const authByEnv = new WeakMap<HubWorkerEnv, HubAuth | null>();
+
+function hubAuth(env: HubWorkerEnv): HubAuth | null {
+  let auth = authByEnv.get(env);
+  if (auth === undefined) {
+    auth = createHubAuth(env);
+    authByEnv.set(env, auth);
+  }
+  return auth;
+}
+
+const json = (error: string, status: number) => Response.json({ error }, { status });
+
 /**
- * Cloudflare Worker entrypoint serving `/hub/*` API routes via `UserHubDO`
- * and falling through to static PWA assets for everything else.
+ * Cloudflare Worker entry: `/hub/*` plus the static PWA.
  *
- * Token addressing convention: `<userId>.<secret>` routes directly to
- * `USER_HUB.idFromName(userId)` without requiring a global token lookup table.
+ *   GET  /hub/health        liveness, and whether this deployment has a Hub
+ *   *    /hub/auth/*        sign-in (see `hub-auth.ts`)
+ *   *    /hub/me/*          the signed-in user's own Hub: tokens, push, flows
+ *   POST /hub/e/:token      external senders, authorized by the token alone
+ *
+ * A sender token is `<hubId>.<secret>`, which routes to its Durable Object
+ * without a lookup table. Holding one never grants access to `/hub/me`.
  */
 export default {
   async fetch(request: Request, env: HubWorkerEnv): Promise<Response> {
     const url = new URL(request.url);
+    if (!url.pathname.startsWith('/hub/')) return env.ASSETS.fetch(request);
 
+    const auth = hubAuth(env);
     if (url.pathname === '/hub/health') {
-      return Response.json({ ok: true, service: 'flow-state-hub' });
+      return Response.json({ ok: true, service: 'flow-state-hub', configured: Boolean(auth && env.USER_HUB) });
+    }
+    if (!auth || !env.USER_HUB) {
+      return json('This Hub is not set up. See "Hub setup" in README.md.', 503);
     }
 
-    // External HTTPS inbox: POST /hub/e/<userId>.<tokenSecret>
-    const ingressMatch = url.pathname.match(/^\/hub\/e\/([^/]+)$/);
-    if (request.method === 'POST' && ingressMatch) {
-      if (!env.USER_HUB) {
-        return Response.json(
-          { error: 'Hub Durable Object not bound — deploy with wrangler.hub.jsonc' },
-          { status: 503 },
-        );
-      }
-      const fullToken = decodeURIComponent(ingressMatch[1]!);
-      const dotIdx = fullToken.indexOf('.');
-      if (dotIdx <= 0) {
-        return Response.json({ error: 'Malformed sender token' }, { status: 401 });
-      }
-      const userId = fullToken.slice(0, dotIdx);
-      const stub = env.USER_HUB.get(env.USER_HUB.idFromName(userId));
-      return stub.fetch(
-        new Request(`https://hub.internal/ingress/${encodeURIComponent(fullToken)}`, {
-          method: 'POST',
-          headers: request.headers,
-          body: request.body,
-        }),
-      );
+    // The app's own routes are for the app's own pages. SameSite=Lax already withholds the cookie
+    // cross-site; this also covers sign-in, which has no cookie yet, and same-site subdomains.
+    const origin = request.headers.get('origin');
+    if (origin && origin !== url.origin && !url.pathname.startsWith('/hub/e/')) {
+      return json('Cross-origin request refused', 403);
     }
 
-    // User Hub management routes: /hub/u/<userId>/(tokens|push/subscribe|flows)
-    const userMatch = url.pathname.match(/^\/hub\/u\/([^/]+)(\/.*)$/);
-    if (userMatch) {
-      if (!env.USER_HUB) {
-        return Response.json(
-          { error: 'Hub Durable Object not bound — deploy with wrangler.hub.jsonc' },
-          { status: 503 },
-        );
-      }
-      const userId = decodeURIComponent(userMatch[1]!);
-      const subPath = userMatch[2]!;
-      const stub = env.USER_HUB.get(env.USER_HUB.idFromName(userId));
-      return stub.fetch(
-        new Request(`https://hub.internal${subPath}`, {
-          method: request.method,
-          headers: request.headers,
-          body: request.body,
-        }),
-      );
+    if (url.pathname.startsWith(`${HUB_AUTH_PATH}/`)) {
+      return (await auth.handle(request)) ?? json('Not found', 404);
     }
 
-    return env.ASSETS.fetch(request);
+    const { USER_HUB } = env;
+    const forward = (hubId: string, path: string) => {
+      const inner = new Request(`https://hub.internal${path}`, request);
+      inner.headers.delete('cookie');
+      inner.headers.set(HUB_ID_HEADER, hubId);
+      return USER_HUB.get(USER_HUB.idFromName(hubId)).fetch(inner);
+    };
+
+    if (request.method === 'POST' && url.pathname.startsWith('/hub/e/')) {
+      const token = url.pathname.slice('/hub/e/'.length);
+      const hubId = token.match(/^([a-f0-9]{32})\.[a-f0-9]{32}$/)?.[1];
+      if (!hubId) return json('Malformed sender token', 401);
+      return forward(hubId, `/ingress/${token}`);
+    }
+
+    if (url.pathname.startsWith('/hub/me/')) {
+      const user = await auth.getUser(request);
+      if (!user) return json('Sign in to use your Hub', 401);
+      return forward(await hubIdFor(user.did), url.pathname.slice('/hub/me'.length));
+    }
+
+    return json('Not found', 404);
   },
 };
