@@ -4,7 +4,7 @@
   "client_uri": "https://flow-state.bbthorson.workers.dev",
   "logo_uri": "https://flow-state.bbthorson.workers.dev/icons/icon-512x512.png",
   "redirect_uris": ["https://flow-state.bbthorson.workers.dev/oauth/callback"],
-  "scope": "atproto transition:generic",
+  "scope": "atproto space:app.flowstate.space.personal?collection=app.flowstate.syncedFlow&action=read_self&action=create&action=update&action=delete&manage=create",
   "grant_types": ["authorization_code", "refresh_token"],
   "response_types": ["code"],
   "token_endpoint_auth_method": "none",

@@ -30,13 +30,14 @@ Keep dependencies strictly downward: `Layer 4 (UI)` → `Layer 3 (Runtime/Hub)` 
    - **Taint & Tier-0 Secrets (`src/taint.ts`):** External/space/deep-link events carry `trust: 'untrusted'`. Untrusted roots (and variables derived from them) are blocked from `sensitive` command inputs (e.g., Webhook URLs/headers). `{{secrets.*}}` placeholders are never materialized in `Command.input`, `Checkpoint`, or `RunTrace` — only resolved from Tier-0 storage at adapter dispatch time.
    - **Pure Engine (`src/engine.ts`):** `matchesEvent` (supports stateful `edgeTriggered` transitions), `executeFlow`, `resumeCheckpoint` (`delay` and `awaitReply` correlated Space replies), `dryRun`, and `MAX_EVENT_HOPS` (5).
    - **Trust Boundary (`src/schema.ts`):** Zod parsers (`parseEvent`, `parseCapability`, `parseCommand`, `parseFlow`, `parseContext`, `parseBlock`, `parseCheckpoint`). Everything arriving from a Space, Hub inbox, or Vault import MUST pass through these.
-   - **Unified Lexicons (`packages/core/lexicons/app/flowstate/`):** `capability`, `command`, `block`, `space.personal`, `space.context`.
+   - **Unified Lexicons (`packages/core/lexicons/app/flowstate/`):** `capability`, `command`, `block`, `syncedFlow`, `space.personal`, `space.context`.
 
 2. **Layer 2 — Capability Adapters (`packages/adapters`, `@flowstate/adapters`)**
    - Uniform `CapabilityAdapter` plugin contract (`manifest`, `start`, `stop`, `getSnapshot`, `execute`).
    - Built-in device sensors (`device.battery`, `device.network`) and local actions (`local.webhook`, `local.notification`, `local.clipboard`, `local.event`, `local.log`).
    - `platform.ts`: transparent Android/iOS/Desktop capability matrix probe.
-   - `atproto-space.ts`: `SpaceTransport` abstraction, `createSpaceParticipantAdapter` (invited App/Bridge DIDs), and `createReferenceBridge`.
+   - `atproto-space.ts`: `SpaceTransport` abstraction, `createSpaceParticipantAdapter` (invited App/Bridge DIDs), and `createReferenceBridge`. **Simulated:** the only transport is in-memory; no Context Space reaches a PDS yet.
+   - `personal-space.ts`: **Real.** `PersonalSpace` saves the user's own flows to their Personal Space with a plain OAuth session — an account may read and write its own repo in a Space without a server, Space credential, or SDK. Space URIs are `at:space/{did}/{type}/{key}`. `PERSONAL_SPACE_SCOPE` must match `public/oauth/client-metadata.json` (tested). Never syncs secret values or `active`.
 
 3. **Layer 3 — Headless Runtime (`packages/runtime`, `@flowstate/runtime`)**
    - `storage.ts`: `RuntimeStorage` interface with `IndexedDBStorage` (shared by PWA + Service Worker) and `MemoryStorage` (tests), plus `migrateLegacyLocalStorage`.
@@ -47,6 +48,7 @@ Keep dependencies strictly downward: `Layer 4 (UI)` → `Layer 3 (Runtime/Hub)` 
    - **Rule:** Never put sensor hooks, `localStorage` writes, or execution logic inside React components.
    - `ContextHome.tsx`: Active Focus Context, pinned App Primitives (with schema-driven form sheet), Context Stream, Day Plan linked to Contexts, App DID invitations, Capability Matrix, and Vault backup with 6-day staleness warning.
    - `PipelineEditor.tsx`: Visual `WHEN → IF → DO` editor with taint-aware token pills and Live Dry-Run Simulator.
+   - `PrivateSync.tsx` + `atproto-session.ts`: Optional sign-in, used only for private sync; asks for nothing but the Personal Space. The OAuth client is a dynamic `import()` — keep it off the launch path. Every copy is an explicit user choice (no automatic overwrite) and incoming flows arrive switched off. For a local PDS, set `VITE_DEV_PDS_URL` and `VITE_DEV_PLC_URL` and open the app at `127.0.0.1`.
    - `TraceViewer.tsx`: Step-by-step `RunTrace` waterfall ("No Magic").
 
 5. **Optional Cloudflare Hub (`apps/hub`, `@flowstate/hub`)**

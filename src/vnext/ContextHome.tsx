@@ -15,6 +15,7 @@ import {
 } from '@flowstate/adapters';
 import { useRuntime } from './runtime';
 import { PipelineEditor } from './PipelineEditor';
+import { PrivateSync, returnedFromSignIn } from './PrivateSync';
 import { TraceViewer } from './TraceViewer';
 import { createStarterFlows } from './starters';
 import { Button } from '@/components/ui/button';
@@ -380,8 +381,8 @@ export function ContextHome() {
           </select>
         </div>
 
-        {/* Settings / Capability Matrix / Vault Drawer */}
-        <Sheet>
+        {/* Settings / Capability Matrix / Vault Drawer (reopened on return from sign-in) */}
+        <Sheet defaultOpen={returnedFromSignIn}>
           <SheetTrigger asChild>
             <button
               className="relative inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
@@ -615,6 +616,8 @@ export function ContextHome() {
                 ))}
               </div>
             </section>
+
+            <PrivateSync host={host} flows={state.flows} contextIds={state.contexts.map((c) => c.id)} />
 
             {/* Vault Backup */}
             <section className="space-y-2 border-t pt-4">
